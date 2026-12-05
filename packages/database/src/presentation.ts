@@ -117,6 +117,11 @@ export function findingKey(finding: ReviewFinding) {
     .slice(0, 16);
 }
 
+/** Match repeat diagnoses by the existing normalized fields without including mutable remedy advice. */
+export function diagnosisKey(finding: ReviewFinding) {
+  return findingKey({ ...finding, suggestion: "" });
+}
+
 /**
  * Deduplicate findings and publish ranges within one visible new-side hunk
  * ending on an added line. Retain prose findings and report invalid comment
@@ -128,7 +133,8 @@ export function preparePublication(
   reviewId: string,
 ) {
   const { files: locations, hunks } = diffLocations(diff);
-  const seen = new Set<string>();
+  const variants = new Map<string, ReviewFinding[]>();
+  const duplicateOwners: Record<string, string> = {};
   const comments: InlineComment[] = [];
   const limitations: string[] = [];
   const findings: ReviewFinding[] = [];
@@ -143,17 +149,31 @@ export function preparePublication(
     (a, b) => Number(validRange(b)) - Number(validRange(a)),
   );
   for (const f of candidates) {
-    const causes = rootCause(f);
-    if (causes.some((c) => seen.has(c))) continue;
-    causes.forEach((c) => seen.add(c));
+    const diagnosis = diagnosisKey(f);
+    const group = variants.get(diagnosis);
+    if (group) group.push(f);
+    else variants.set(diagnosis, [f]);
+  }
+  for (const group of variants.values()) {
+    const anchored = validRange(group[0]);
+    const f =
+      group.find(
+        (variant) =>
+          validRange(variant) === anchored &&
+          (variant.suggestion.trim() || variant.replacement),
+      ) ?? group[0];
+    const key = findingKey(f);
+    for (const variant of group) {
+      const marker = findingKey(variant);
+      if (marker !== key) duplicateOwners[marker] = `${reviewId}:${key}`;
+    }
     findings.push(f);
-    if (!validRange(f)) {
+    if (!anchored) {
       limitations.push(
         `${f.path}:${f.lineStart}-${f.lineEnd}: range is not within one recorded diff hunk ending on an added line`,
       );
       continue;
     }
-    const key = findingKey(f);
     const replacement = f.replacement;
     // Existing publication anchors are added lines at the recorded head. Stay
     // conservative: every replacement line must be validated in that same diff.
@@ -179,5 +199,11 @@ export function preparePublication(
       body: `${renderInline({ ...f, replacement: validReplacement ? replacement : null })}\n\n<!-- razbor:${reviewId}:${key} -->`,
     });
   }
-  return { comments, limitations, count: findings.length, findings };
+  return {
+    comments,
+    limitations,
+    count: findings.length,
+    findings,
+    duplicateOwners,
+  };
 }

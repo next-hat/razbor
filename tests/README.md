@@ -58,6 +58,9 @@ The fixture also holds a closed-command lookup open while an untracked MR
 reopens, then checks that a post-reopen command enables review of the next push.
 The delayed-delivery check inspects the queued head before sending another update.
 The public PR check uses different authors in the signed event and the forge response.
+The comment-flow fixture covers two copies of a diagnosis with different fix
+advice and a later review that withholds the advice. It checks that one thread
+represents the finding through reassessment and resolution.
 Publication checks cover webhook disablement and opt-in revocation before submission,
 recovery after a lost response, unconfirmed GitLab verdicts, and reuse of a saved
 result after draft cleanup. The GitLab fixture also checks that unconfirmed
@@ -105,11 +108,12 @@ GitHub approval fixtures exercise optional check runs and commit statuses with `
 
 ## Autonomous review harness
 
-The verification fixtures exercise the model-facing and runtime schemas for
-nullable exec options and check the defaults used by a real command.
-The review fixtures check that advice accompanying an invalid or oversized edit
-can be verified on its own. They also check that the diagnosis survives rejected
-advice and a one-turn budget that leaves no room to verify a fix.
+The verification fixtures exercise nullable exec options, the defaults used by
+a real command, and failed setup logs that retain the sanitized command and
+failure reason. The review fixtures check that the verifier can cite an absolute
+source line and evaluate advice on its own when an edit is invalid or oversized.
+They also check that the diagnosis survives rejected advice or a one-turn budget
+and that the review log records why the fix was withheld.
 
 Run the focused agent-loop, budget, context, relay and evaluation regressions:
 

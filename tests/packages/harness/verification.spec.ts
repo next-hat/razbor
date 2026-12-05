@@ -650,6 +650,13 @@ test("the autonomous review loop explores with exec and retains outcomes without
       name: "exec",
       arguments: JSON.stringify({ argv: ["cat", "source.ts"] }),
     },
+    {
+      name: "exec",
+      arguments: JSON.stringify({
+        argv: ["rg", "private-pattern", "source.ts"],
+        cwd: 42,
+      }),
+    },
   ];
   let turn = 0;
   let modelFailure: unknown;
@@ -709,6 +716,10 @@ test("the autonomous review loop explores with exec and retains outcomes without
             assert.equal(output.ok, true);
             assert.match(output.stdout, /new implementation/);
           }
+          if (turn === 5) {
+            assert.equal(output.ok, false);
+            assert.equal(output.error.message, "Invalid exec arguments (cwd)");
+          }
         }
         const call = calls[turn];
         turn++;
@@ -766,7 +777,13 @@ test("the autonomous review loop explores with exec and retains outcomes without
   }).catch((error) => {
     throw modelFailure ?? error;
   });
-  assert.equal(turn, 5);
+  assert.equal(turn, 6);
+  assert.equal(
+    events.find(
+      (event) => event.tool?.id === 5 && event.tool.status === "failed",
+    )?.tool?.summary,
+    "Invalid exec arguments (cwd) · rg [pattern hidden] source.ts · cwd=[path hidden]",
+  );
   assert.ok(
     events.some(
       (event) =>
@@ -781,6 +798,6 @@ test("the autonomous review loop explores with exec and retains outcomes without
   );
   assert.doesNotMatch(
     JSON.stringify(events),
-    /verification-content|external-evidence-content|unconfigured-query|example.com/,
+    /verification-content|external-evidence-content|unconfigured-query|example.com|private-pattern/,
   );
 });

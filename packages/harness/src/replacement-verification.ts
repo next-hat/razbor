@@ -82,34 +82,41 @@ export function remedyCandidate(
     diagnosis: finding.body,
     suggestion: finding.suggestion,
     change: change ?? null,
-    startLine,
-    source: lines.slice(startLine - 1, last + 8),
+    source: Object.fromEntries(
+      lines
+        .slice(startLine - 1, last + 8)
+        .map((text, i) => [startLine + i, text] as const),
+    ),
   };
   if (Buffer.byteLength(JSON.stringify(candidate)) <= 6144) return candidate;
 }
 
 export type RemedyCandidate = NonNullable<ReturnType<typeof remedyCandidate>>;
 
-/** Keep only individually accepted remedies that cite an exact visible line and explain a preserved success case. */
-export function acceptedRemedies(
+/** Distinguish an explicit refusal from an absent or invalid verdict. A keep requires exact source evidence and a preserved success case. */
+export function remedyVerdicts(
   candidates: RemedyCandidate[],
   response: string,
-): Set<number> {
-  const accepted = new Set<number>();
+) {
+  const verdicts = new Map<number, "keep" | "withhold">();
   let checks: unknown;
   try {
     checks = JSON.parse(response)?.checks;
   } catch {
-    return accepted;
+    return verdicts;
   }
   if (!Array.isArray(checks) || checks.length > candidates.length)
-    return accepted;
+    return verdicts;
   for (const candidate of candidates) {
     const matches = checks.filter((check) => check?.index === candidate.index);
     if (matches.length !== 1) continue;
     const [check] = matches;
+    if (check.verdict === "withhold") {
+      verdicts.set(candidate.index, "withhold");
+      continue;
+    }
     const line = Number.isSafeInteger(check.line)
-      ? candidate.source[check.line - candidate.startLine]
+      ? candidate.source[check.line]
       : undefined;
     if (
       check.verdict === "keep" &&
@@ -121,9 +128,9 @@ export function acceptedRemedies(
       check.quote.trim().length >= 4 &&
       line?.includes(check.quote.trim())
     )
-      accepted.add(candidate.index);
+      verdicts.set(candidate.index, "keep");
   }
-  return accepted;
+  return verdicts;
 }
 
 /** Publish the diagnosis and trigger without presenting an unverified remedy. */

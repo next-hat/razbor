@@ -3,16 +3,15 @@ import { publicIdSchema, type ReviewMetrics } from "@razbor/contracts";
 import type { Database } from "@database/src/connection.js";
 
 /**
- * Build a SQL fingerprint using the same root-cause fields and normalization
- * as published finding markers; line-number changes do not create separate identities.
+ * Build a SQL fingerprint using the same diagnosis fields and normalization as publication
+ * duplicate suppression, so changes to locations or remedies do not split outcomes.
  * The expression is supplied only by the static query below, never by callers.
  */
 function findingFingerprint(expression: string) {
   return `jsonb_build_array(
     ${expression}->>'path',
     trim(regexp_replace(lower(${expression}->>'body'), '[^a-z0-9]+', ' ', 'g')),
-    trim(regexp_replace(lower(${expression}->>'failureScenario'), '[^a-z0-9]+', ' ', 'g')),
-    trim(regexp_replace(lower(${expression}->>'suggestion'), '[^a-z0-9]+', ' ', 'g'))
+    trim(regexp_replace(lower(${expression}->>'failureScenario'), '[^a-z0-9]+', ' ', 'g'))
   )`;
 }
 

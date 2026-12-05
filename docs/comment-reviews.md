@@ -397,8 +397,9 @@ checks earlier findings alongside the current changes:
 - **Open** and **uncertain** findings stay in the summary.
 - **Resolved** findings leave the outstanding list after explicit assessment,
   including findings disproved by inspected source.
-- Existing comments and discussions remain. Earlier findings are not reposted
-  as new inline comments.
+- Razbor matches a repeat finding to its existing open thread by file,
+  diagnosis and failure scenario, even when the suggested fix changes or is
+  withheld.
 
 Repeat reviews with outstanding findings update the original summary. New
 findings may get inline comments. Forgejo publishes those as a neutral review;
