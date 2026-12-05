@@ -103,6 +103,7 @@ test("leading commands, raw-byte HMAC, PR-only events and exact diff locations",
     {
       summary: "Review",
       findings: [
+        { ...finding, suggestion: "" },
         finding,
         { ...finding, lineStart: 4, lineEnd: 4 },
         {
@@ -121,6 +122,7 @@ test("leading commands, raw-byte HMAC, PR-only events and exact diff locations",
   assert.equal(result.comments.length, 1);
   assert.equal(result.comments[0].lineStart, 2);
   assert.equal(result.comments[0].lineEnd, 3);
+  assert.ok(result.comments[0].body.includes(finding.suggestion));
   assert.equal(result.limitations.length, 1);
   assert.ok(!result.comments[0].body.includes("```suggestion"));
 });
@@ -983,8 +985,8 @@ test(
       assert.equal(reviewWrites, 4);
       config.repositories.project.webhook!.enabled = true;
       await applyWebhookSettings(db, config);
-      // Repeating an already published root cause creates no new thread. A clean
-      // follow-up can discharge it through its exact recorded original publication.
+      // Withholding a repeat's remedy must keep its original thread and merge-audit proof.
+      const diagnosisOnly = { ...secondFinding, suggestion: "" };
       auditCommentBody = `Original finding\n<!-- razbor:${review.id}:${findingKey(secondFinding)} -->`;
       assert.equal(await deliver("repeat-finding", 16), 202);
       const [duplicate] = await listReviews(db);
@@ -1002,7 +1004,7 @@ test(
         "test",
         {
           summary: "The same issue persists",
-          findings: [secondFinding],
+          findings: [diagnosisOnly],
           findingChecks: [
             {
               id: old.id,
@@ -1017,7 +1019,8 @@ test(
         ?.publication;
       assert.equal(duplicatePublication?.state, "published");
       assert.deepEqual(duplicatePublication.openFindingOwners, {
-        [findingKey(secondFinding)]: review.id,
+        [findingKey(diagnosisOnly)]:
+          `${review.id}:${findingKey(secondFinding)}`,
       });
       assert.equal(duplicatePublication.outstandingFindings, 1);
       assert.equal(await liveOutstanding(), 1);
@@ -1052,7 +1055,7 @@ test(
         "an old link cannot prove the representative was open at publication",
       );
       assert.equal(
-        await liveOutstanding("resolved", duplicate.id),
+        await liveOutstanding("resolved", duplicate.id, diagnosisOnly),
         0,
         "a later exact assessment can resolve the legacy recurrence",
       );
@@ -1108,6 +1111,8 @@ test(
       };
       assert.equal(findingKey(moved), findingKey(secondFinding));
       const unanchored = { ...moved, path: "outside-diff.ts" };
+      const movedWithoutAdvice = { ...moved, suggestion: "" };
+      const unanchoredWithoutAdvice = { ...unanchored, suggestion: "" };
       await finishAttempt(
         db,
         recurrence.id,
@@ -1115,7 +1120,12 @@ test(
         "test",
         {
           summary: "The issue returned after the earlier resolution.",
-          findings: [moved, unanchored],
+          findings: [
+            movedWithoutAdvice,
+            moved,
+            unanchored,
+            unanchoredWithoutAdvice,
+          ],
           findingChecks: [
             {
               id: old.id,
@@ -1130,7 +1140,12 @@ test(
       const recurrencePublication = (await publicationView(db, recurrence.id))
         ?.publication;
       assert.equal(recurrencePublication?.state, "published");
-      assert.deepEqual(recurrencePublication.openFindingOwners, {});
+      assert.deepEqual(recurrencePublication.openFindingOwners, {
+        [findingKey(movedWithoutAdvice)]:
+          `${recurrence.id}:${findingKey(moved)}`,
+        [findingKey(unanchoredWithoutAdvice)]:
+          `${recurrence.id}:${findingKey(unanchored)}`,
+      });
       assert.ok(
         fixedReply?.body.endsWith(
           `<!-- razbor:${review.id}:${findingKey(secondFinding)}:fixed -->`,

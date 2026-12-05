@@ -66,6 +66,7 @@ import {
 } from "@database/src/schema.js";
 import {
   preparePublication,
+  diagnosisKey,
   findingKey,
   reviewCommand,
   reviewCommandText,
@@ -380,16 +381,21 @@ async function previousFindings(
   >();
   const publishedKeys = new Set<string>();
   const openOwners = new Map<string, string | null>();
-  const historicalFindings = new Set<string>();
+  const historicalFindings = new Map<string, string>();
   let recapReviewId: string | undefined;
   let remoteReviews: Awaited<ReturnType<Forge["reviews"]>> | undefined;
 
   /** Only one exact open finding can represent a duplicate in a later frozen payload. */
-  function rememberOpenOwner(key: string, reviewId: string) {
-    const owner = openOwners.get(key);
+  function rememberOpenOwner(
+    finding: PreviousFinding["finding"],
+    reviewId: string,
+  ) {
+    const diagnosis = diagnosisKey(finding);
+    const identity = `${reviewId}:${findingKey(finding)}`;
+    const owner = openOwners.get(diagnosis);
     openOwners.set(
-      key,
-      owner === undefined || owner === reviewId ? reviewId : null,
+      diagnosis,
+      owner === undefined || owner === identity ? identity : null,
     );
   }
 
@@ -431,30 +437,44 @@ async function previousFindings(
     if (review.publicId === excludeReviewId || review.source.conversation)
       continue;
     const resolvedOwners = resolvedFindingOwners(review);
-    const savedOwners = new Map(
-      Object.entries(publication?.openFindingOwners ?? {}).filter(
-        ([key, owner]) => !resolvedOwners.has(`${owner}:${key}`),
-      ),
-    );
+    const savedOwners = new Map<string, string>();
+    for (const [key, owner] of Object.entries(
+      publication?.openFindingOwners ?? {},
+    )) {
+      // Older records store only the review ID because both marker hashes were identical.
+      const identity = owner.includes(":") ? owner : `${owner}:${key}`;
+      if (!resolvedOwners.has(identity)) savedOwners.set(key, identity);
+    }
     // Publication may ignore an unseen remote comment. Merge authorization requires
     // a positive accounting for each persisted finding even if the actor or marker disappeared.
-    if (mergeAudit)
-      for (const finding of review.result?.findings ?? []) {
+    if (mergeAudit) {
+      const findings = review.result?.findings ?? [];
+      // Register each independent representative first, including unanchored recap findings.
+      // A variant can appear earlier than its representative in the stored model result.
+      for (const finding of findings) {
+        const key = findingKey(finding);
+        if (!savedOwners.has(key))
+          historicalFindings.set(
+            `${review.publicId}:${key}`,
+            diagnosisKey(finding),
+          );
+      }
+      for (const finding of findings) {
         const key = findingKey(finding);
         const identity = `${review.publicId}:${key}`;
         const owner = savedOwners.get(key);
         // The original identity is audited in its own right. Without a frozen
-        // link to an earlier result, the absent marker still needs explicit proof.
+        // link to a representative of this diagnosis, the absent marker still needs explicit proof.
         if (
           !owner ||
           publication?.state !== "published" ||
           publication.stale ||
           publication.rearmed ||
-          !historicalFindings.has(`${owner}:${key}`)
+          historicalFindings.get(owner) !== diagnosisKey(finding)
         )
           mergeAudit.missing.add(identity);
-        historicalFindings.add(identity);
       }
+    }
     // Include writes that reached the provider before their outbox update completed.
     remoteReviews ??= await api.reviews(number);
     // Recap-only findings have no native thread. Retain new findings for explicit
@@ -581,7 +601,8 @@ async function previousFindings(
       );
       if (matches.length === 1) {
         const [[comment]] = matches;
-        if (comment.resolved === false) rememberOpenOwner(key, review.publicId);
+        if (comment.resolved === false)
+          rememberOpenOwner(finding, review.publicId);
         identified.set(comment, finding);
         mergeAudit?.missing.delete(identity);
       }
@@ -623,7 +644,7 @@ async function previousFindings(
     }
   }
   for (const old of recapFindings.values())
-    rememberOpenOwner(findingKey(old.finding), old.reviewId);
+    rememberOpenOwner(old.finding, old.reviewId);
   // Do not silently omit old findings and then congratulate an incomplete review.
   const published = previousFindingsSchema.parse([
     ...previous,
@@ -2721,9 +2742,13 @@ export async function processInteraction(database: Database, reviewId: string) {
         const resolvedOwners = resolvedFindingOwners(review);
         for (const finding of review.result!.findings) {
           const key = findingKey(finding);
-          const owner = openOwners.get(key);
-          if (owner && !resolvedOwners.has(`${owner}:${key}`))
-            openFindingOwners[key] = owner;
+          const owner = openOwners.get(diagnosisKey(finding));
+          if (owner && !resolvedOwners.has(owner)) {
+            // Preserve the shorter historical representation when this marker also identifies the owner.
+            openFindingOwners[key] = owner.endsWith(`:${key}`)
+              ? owner.slice(0, -(key.length + 1))
+              : owner;
+          }
         }
         const prepared = preparePublication(
           {
@@ -2735,6 +2760,7 @@ export async function processInteraction(database: Database, reviewId: string) {
           await api.diff(trigger.change.number),
           review.publicId,
         );
+        Object.assign(openFindingOwners, prepared.duplicateOwners);
         // Preserve historical content; native thread resolution happens only
         // after this run's complete publication and a fresh revision check.
         const outstanding = currentPrevious.flatMap((old) => {

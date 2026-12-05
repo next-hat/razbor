@@ -58,6 +58,9 @@ The fixture also holds a closed-command lookup open while an untracked MR
 reopens, then checks that a post-reopen command enables review of the next push.
 The delayed-delivery check inspects the queued head before sending another update.
 The public PR check uses different authors in the signed event and the forge response.
+The comment-flow fixture covers two copies of a diagnosis with different fix
+advice and a later review that withholds the advice. It checks that one thread
+represents the finding through reassessment and resolution.
 Publication checks cover webhook disablement and opt-in revocation before submission,
 recovery after a lost response, unconfirmed GitLab verdicts, and reuse of a saved
 result after draft cleanup. The GitLab fixture also checks that unconfirmed
@@ -104,6 +107,13 @@ The GitLab schedule fixtures check the authenticated bot’s merge permission on
 GitHub approval fixtures exercise optional check runs and commit statuses with `requirePassingChecks` enabled and disabled. They also check required contexts across both APIs, a same-name failure from another App, and a legacy status whose bot and App IDs can be verified. A required workflow with no identifiable result withholds the vote even when an unrelated check passes. The dispatcher fixture checks the public explanation and distinguishes this configuration from a pending CI job that needs another poll. Provider fixtures compare check results on the PR head and on its test merge commit, and change CI between inspection and submission. The database fixture verifies that a transient final preflight can retry without recording a vote. Read-only vote recovery also covers an unexpected null in the protection response.
 
 ## Autonomous review harness
+
+The verification fixtures exercise nullable exec options, the defaults used by
+a real command, and failed setup logs that retain the sanitized command and
+failure reason. The review fixtures check that the verifier can cite an absolute
+source line and evaluate advice on its own when an edit is invalid or oversized.
+They also check that the diagnosis survives rejected advice or a one-turn budget
+and that the review log records why the fix was withheld.
 
 Run the focused agent-loop, budget, context, relay and evaluation regressions:
 

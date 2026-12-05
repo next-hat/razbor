@@ -19,9 +19,9 @@ export const execArguments = z
       .min(1)
       .max(256)
       .refine((argv) => !!argv[0]),
-    cwd: argument.optional(),
-    timeoutMs: z.number().int().min(1).max(300000).optional(),
-    maxOutputBytes: z.number().int().min(1).max(1000000).optional(),
+    cwd: argument.nullish(),
+    timeoutMs: z.number().int().min(1).max(300000).nullish(),
+    maxOutputBytes: z.number().int().min(1).max(1000000).nullish(),
   })
   .strict();
 
@@ -35,6 +35,31 @@ const execOptionsSchema = z
   .strict();
 
 export type ExecOptions = z.input<typeof execOptionsSchema>;
+
+/** Describe a pre-execution failure using only fixed labels suitable for persisted logs. */
+export function execFailureReason(error: unknown): string {
+  if (error instanceof z.ZodError) {
+    const fields = Object.keys(execArguments.shape).filter((field) =>
+      error.issues.some((issue) => issue.path[0] === field),
+    );
+    return fields.length
+      ? `Invalid exec arguments (${fields.join(", ")})`
+      : "Invalid exec arguments";
+  }
+  if (error instanceof Error) {
+    if (error.message.startsWith("Command could not start ("))
+      return error.message === "Command could not start (ENOENT)"
+        ? "Executable unavailable"
+        : "Command could not start";
+    if (
+      error.message === "cwd must stay inside the review repository" ||
+      error.message === "cwd must be a directory" ||
+      (error as NodeJS.ErrnoException).code === "ENOENT"
+    )
+      return "Working directory unavailable or outside the checkout";
+  }
+  return "Could not prepare command";
+}
 
 /** Identify Git invocations by executable name, including a caller-supplied path. */
 export function isGitCommand(executable: unknown) {

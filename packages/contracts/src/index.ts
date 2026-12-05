@@ -74,8 +74,9 @@ export const reviewFindingSchema = z
     title: z.string().min(1),
     body: z.string().min(1),
     failureScenario: z.string().min(1),
-    suggestion: z.string().min(1),
-    // Omitted in saved reviews; new output uses null when only advice is safe.
+    // An empty string represents a confirmed diagnosis without verified fix guidance.
+    suggestion: z.string(),
+    // Older reviews may omit replacement. New reviews use null without a verified edit.
     replacement: reviewReplacementSchema.nullable().optional(),
   })
   .refine((f) => f.lineEnd >= f.lineStart, "finding range is reversed");

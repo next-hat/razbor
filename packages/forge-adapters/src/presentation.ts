@@ -157,12 +157,15 @@ function renderAgentPrompt(finding: ReviewFinding) {
   const replacement = f.replacement
     ? `\n\nProposed replacement for lines ${f.replacement.startLine}-${f.replacement.endLine}:\n\n${codeFence(withoutUrls(f.replacement.code), fileLanguage(f.path))}\n\nAdapt this replacement to the local source and preserve existing values where placeholders appear.`
     : "";
-  const prompt = `Inspect the local source in ${forgeText(f.path)} at lines ${lineRangeLabel(f)} and fix **${forgeText(f.title)}**.\n\nProblem:\n\n${agentPromptMarkdown(f.body, f.path)}\n\nFailure scenario:\n\n${agentPromptMarkdown(f.failureScenario, f.path)}\n\nFix guidance:\n\n${agentPromptMarkdown(f.suggestion, f.path)}${replacement}\n\nImplement the smallest concrete fix that addresses this scenario, following the repository's existing patterns. Run the relevant existing checks and report the change and validation results.`;
+  const guidance = f.suggestion.trim()
+    ? `\n\nFix guidance:\n\n${agentPromptMarkdown(f.suggestion, f.path)}`
+    : "";
+  const prompt = `Inspect the local source in ${forgeText(f.path)} at lines ${lineRangeLabel(f)} and fix **${forgeText(f.title)}**.\n\nProblem:\n\n${agentPromptMarkdown(f.body, f.path)}\n\nFailure scenario:\n\n${agentPromptMarkdown(f.failureScenario, f.path)}${guidance}${replacement}\n\nImplement the smallest concrete fix that addresses this scenario, following the repository's existing patterns. Run the relevant existing checks and report the change and validation results.`;
   return `<details>\n<summary>Prompt your agent</summary>\n\n${codeFence(withoutUrls(prompt), "text")}\n\n</details>`;
 }
 
 /**
- * Render a finding's location, prose, display-only fix and local agent-prompt disclosure.
+ * Render the diagnosis, adding the fix and agent prompt when the finding includes a remedy.
  */
 export function renderInline(finding: ReviewFinding) {
   const f = finding;
@@ -172,10 +175,12 @@ export function renderInline(finding: ReviewFinding) {
     f.failureScenario.trim() === f.body.trim()
       ? ""
       : `\n\n${forgeMarkdown(f.failureScenario, f.path)}`;
+  const diagnosis = `**${severityLabel(f.severity)} · ${forgeText(f.title)}**\n\n${forgeText(f.path)}:${lineRangeLabel(f)}\n\n${forgeMarkdown(f.body, f.path)}${scenario}`;
+  if (!f.suggestion.trim() && !f.replacement) return diagnosis;
   const fix = f.replacement
     ? codeFence(f.replacement.code, fileLanguage(f.path))
     : forgeMarkdown(f.suggestion, f.path);
-  return `**${severityLabel(f.severity)} · ${forgeText(f.title)}**\n\n${forgeText(f.path)}:${lineRangeLabel(f)}\n\n${forgeMarkdown(f.body, f.path)}${scenario}\n\n${fix}\n\n${renderAgentPrompt(f)}`;
+  return `${diagnosis}\n\n${fix}\n\n${renderAgentPrompt(f)}`;
 }
 
 /** Display inclusive endpoints while retaining the compact single-line label. */

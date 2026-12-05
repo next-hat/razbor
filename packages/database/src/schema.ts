@@ -1053,7 +1053,7 @@ export type Publication = {
   outstandingFindings?: number;
   /** Older suppression records did not establish whether the representative was still open. */
   suppressedFindings?: Record<string, string>;
-  /** Each duplicate finding key is bound to an exact prior finding verified open during publication. */
+  /** Map each duplicate to its published representative, using reviewId:marker when their marker hashes differ. */
   openFindingOwners?: Record<string, string>;
   limitations?: string[];
   error?: string;

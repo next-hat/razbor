@@ -144,8 +144,20 @@ test("agent explores callers and pinned source exclusively through exec before r
         );
         return {
           summary: "Source-backed fixture finding; no test execution claimed.",
-          findings: [finding],
+          findings: [
+            {
+              ...finding,
+              replacement: { startLine: 1, endLine: 3, code: "discarded edit" },
+            },
+          ],
         };
+      },
+      (body) => {
+        assert.match(JSON.stringify(body.input), /new implementation/);
+        assert.ok(inputText(body).includes(finding.suggestion));
+        assert.doesNotMatch(inputText(body), /discarded edit/);
+        assert.equal(body.tools, undefined);
+        return { checks: [{ index: 0, verdict: "withhold" }] };
       },
     ]);
     const events: ReviewProgress[] = [];
@@ -156,9 +168,19 @@ test("agent explores callers and pinned source exclusively through exec before r
       onProgress: (event) => events.push(event),
     });
     assert.equal(result.findings.length, 1);
-    assert.equal(model.calls, 2);
+    assert.equal(result.findings[0].suggestion, "");
+    assert.equal(result.findings[0].replacement, null);
+    assert.ok(
+      events.some(
+        (event) =>
+          event.stage === "result" &&
+          event.level === "warn" &&
+          event.message.includes("withheld by verifier (1)"),
+      ),
+    );
+    assert.equal(model.calls, 3);
     assert.equal(events.at(-1)!.toolCalls, 3);
-    assert.equal(events.at(-1)!.inputTokens, 200);
+    assert.equal(events.at(-1)!.inputTokens, 300);
     assert.match(result.summary, /coverage limitation/);
   } finally {
     await f.close();
@@ -272,11 +294,23 @@ test("final source locations reject unchanged, out-of-range and unsafe paths eve
       );
     }
     candidate = finding;
+    const events: ReviewProgress[] = [];
     const result = await reviewRepository(f.repository, f.base, f.head, {
       ...options,
       maxTurns: 1,
+      onProgress: (event) => events.push(event),
     });
     assert.equal(result.findings[0].lineEnd, 1);
+    assert.equal(result.findings[0].failureScenario, finding.failureScenario);
+    assert.equal(result.findings[0].suggestion, "");
+    assert.ok(
+      events.some(
+        (event) =>
+          event.stage === "result" &&
+          event.level === "warn" &&
+          event.message.includes("insufficient review budget (1)"),
+      ),
+    );
   } finally {
     await f.close();
   }
@@ -566,22 +600,53 @@ test("automatic compaction shares budget and keeps revision and prior obligation
 test("valid command-discovered findings in source blobs above one megabyte remain publishable", async (t) => {
   const f = await diffFixture();
   try {
+    const header = "header\n".repeat(20);
     const tail = "unchanged context\n".repeat(70000);
-    await f.write("large.ts", "old first line\n" + tail);
+    await f.write("large.ts", header + "old implementation\n" + tail);
     const base = await f.commit();
-    await f.write("large.ts", "new first line\n" + tail);
+    await f.write("large.ts", header + "new implementation\n" + tail);
     const head = await f.commit();
+    const suggestion = "Preserve the caller's existing behavior.";
     provider(t, [
       () => ({
         summary: "Source-backed fixture",
-        findings: [{ ...finding, path: "large.ts" }],
+        findings: [
+          {
+            ...finding,
+            path: "large.ts",
+            lineStart: 21,
+            lineEnd: 21,
+            suggestion,
+            replacement: { startLine: 21, endLine: 21, code: "x".repeat(4097) },
+          },
+        ],
       }),
+      (body) => {
+        assert.ok(inputText(body).includes(suggestion));
+        assert.match(inputText(body), /"change":null/);
+        assert.match(inputText(body), /"21":"new implementation"/);
+        return {
+          checks: [
+            {
+              index: 0,
+              verdict: "keep",
+              successCase:
+                "The existing caller still receives its expected result.",
+              reason: "The advice targets the changed implementation.",
+              line: 21,
+              quote: "new implementation",
+            },
+          ],
+        };
+      },
     ]);
     const result = await reviewRepository(f.repository, base, head, {
       ...options,
-      maxTurns: 1,
+      maxTurns: 2,
     });
     assert.equal(result.findings[0].path, "large.ts");
+    assert.equal(result.findings[0].suggestion, suggestion);
+    assert.equal(result.findings[0].replacement, null);
   } finally {
     await f.close();
   }
@@ -1388,7 +1453,7 @@ test("a 64k model window compacts accumulated tool results before the default 80
         return {
           summary:
             "Inspected source and caller after window-driven compaction; no test success claimed.",
-          findings: [finding],
+          findings: [{ ...finding, suggestion: "" }],
         };
       }),
     ]);

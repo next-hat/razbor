@@ -338,14 +338,17 @@ connectivity or the bot's permissions. Razbor retries with the saved identity.
 ## Read the result
 
 A review with findings includes a change summary, reviewed commit, severity counts, and
-expandable findings. Each finding describes an issue, its trigger, and a
-suggested fix. Findings that fit changed lines appear inline; others stay in the
-summary. The first review with actionable findings requests changes.
+expandable findings. Each finding describes an issue and its trigger. A verified
+remedy can include advice, a code replacement, or both. Findings that fit
+changed lines appear inline. Other findings stay in the summary. The first
+review with actionable findings requests changes.
 
-Inline findings include **Prompt your agent**, a copyable request with the
-location, explanation, and fix instructions. Safe localized replacements may
-appear as snippets. Forgejo snippets are display-only, with no apply-suggestion
-action. Optional change diagrams depend on the provider's Mermaid support.
+An inline comment includes **Prompt your agent** when it publishes fix advice
+or a replacement snippet. Every line in the replacement range must be an added
+line in the diff. If the range includes an unchanged line and the finding has
+no separate advice, the inline comment shows only the diagnosis and trigger.
+The replacement remains available in the web review. Forgejo snippets are
+display-only. Optional change diagrams depend on the provider's Mermaid support.
 
 When no new or outstanding findings remain, razbor posts a short congratulations
 comment. The neutral result does not approve or merge the pull request or replace
@@ -394,8 +397,9 @@ checks earlier findings alongside the current changes:
 - **Open** and **uncertain** findings stay in the summary.
 - **Resolved** findings leave the outstanding list after explicit assessment,
   including findings disproved by inspected source.
-- Existing comments and discussions remain. Earlier findings are not reposted
-  as new inline comments.
+- Razbor matches a repeat finding to its existing open thread by file,
+  diagnosis and failure scenario, even when the suggested fix changes or is
+  withheld.
 
 Repeat reviews with outstanding findings update the original summary. New
 findings may get inline comments. Forgejo publishes those as a neutral review;

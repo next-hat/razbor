@@ -18,6 +18,12 @@ import {
   type ReviewAttemptMetrics,
 } from "@razbor/contracts";
 
+import {
+  remedyCandidate,
+  remedyVerdicts,
+  withholdRemedy,
+  type RemedyCandidate,
+} from "@harness/src/replacement-verification.js";
 import { renderPrompt } from "@harness/src/prompts.js";
 import {
   createReviewModel,
@@ -47,7 +53,11 @@ import {
   MAX_GIT_OUTPUT_BYTES,
 } from "@harness/src/git.js";
 import { textPrefix } from "@harness/src/tools/text.js";
-import { toolProgressSummary } from "@harness/src/tools/progress.js";
+import { execFailureReason } from "@harness/src/tools/exec.js";
+import {
+  toolProgressSummary,
+  toolSummaryMaxBytes,
+} from "@harness/src/tools/progress.js";
 import {
   VerificationTools,
   type VerificationOptions,
@@ -247,17 +257,19 @@ function reviewFailure(error: unknown, signal?: AbortSignal) {
 
 /**
  * Rejects findings outside regular recorded-head files and removes replacements that do
- * not cover the entire finding range within a localized source range, retaining prose advice.
+ * not cover the finding range. Collect bounded source for the separate remedy check.
  */
 async function validateFindingLocations(
-  review: ReviewResult,
+  findings: ReviewResult["findings"],
   rtools: RepositoryTools,
   repository: string,
   config: ReviewConfig,
   progress: Progress,
   prepared: PreparedDiff,
 ) {
-  for (const f of review.findings) {
+  const candidates: RemedyCandidate[] = [];
+  const withheld: string[] = [];
+  for (const [index, f] of findings.entries()) {
     const entry = await rtools.sourceEntry(f.path);
     if (!entry || !["100644", "100755"].includes(entry.mode))
       throw new Error("Finding path is not a regular recorded-head file");
@@ -269,14 +281,15 @@ async function validateFindingLocations(
       MAX_GIT_OUTPUT_BYTES,
     );
     if (source.includes("\0")) throw new Error("Finding path is binary source");
-    const lines = source
-      ? source.split("\n").length - Number(source.endsWith("\n"))
-      : 0;
+    const sourceLines = source ? source.split("\n") : [];
+    if (source.endsWith("\n")) sourceLines.pop();
+    const lines = sourceLines.length;
     if (
       f.lineEnd > lines ||
       !prepared.validFindingRange(f.path, f.lineStart, f.lineEnd)
     )
       throw new Error("Finding range is outside an added recorded-head hunk");
+    if (!f.replacement && !f.suggestion.trim()) continue;
     if (f.replacement) {
       const r = f.replacement;
       if (
@@ -286,14 +299,31 @@ async function validateFindingLocations(
         (r.startLine === 1 && r.endLine === lines)
       ) {
         f.replacement = null;
+        if (!f.suggestion.trim()) {
+          withheld.push("invalid edit range");
+          continue;
+        }
         progress(
           "result",
-          "Replacement outside a localized recorded-head range; keeping prose advice",
+          "Dropped a proposed edit outside the localized head range",
           "warn",
         );
       }
     }
+    if (candidates.length >= 4) {
+      withheld.push("candidate limit");
+      continue;
+    }
+    let candidate = remedyCandidate(f, index, sourceLines);
+    if (!candidate && f.replacement && f.suggestion.trim()) {
+      // Check the prose on its own when the edit cannot enter verification.
+      f.replacement = null;
+      candidate = remedyCandidate(f, index, sourceLines);
+    }
+    if (candidate) candidates.push(candidate);
+    else withheld.push("local verification limits");
   }
+  return { candidates, withheld };
 }
 
 /**
@@ -734,6 +764,7 @@ export async function reviewRepository(
       const toolStarted = performance.now();
       let result: string;
       let failed = false;
+      let execDetail: string | undefined;
       let sourceRead:
         Parameters<typeof rtools.observeSourceRead>[0] | undefined;
       let completeExecOutput: string | undefined;
@@ -777,10 +808,11 @@ export async function reviewRepository(
         }
       } catch (error) {
         failed = true;
+        if (call.name === "exec") execDetail = execFailureReason(error);
         result = verification.has(call.name)
           ? JSON.stringify({
               ok: false,
-              error: { message: toolError(error) },
+              error: { message: execDetail ?? toolError(error) },
               durationMs: Math.round(performance.now() - toolStarted),
             })
           : toolError(error);
@@ -858,6 +890,11 @@ export async function reviewRepository(
         {
           tool: {
             ...tool,
+            ...(execDetail && {
+              summary: summary
+                ? textPrefix(`${execDetail} · ${summary}`, toolSummaryMaxBytes)
+                : execDetail,
+            }),
             status: failed ? "failed" : "completed",
             durationMs: Math.round(performance.now() - toolStarted),
             ...execution,
@@ -1084,10 +1121,11 @@ export async function reviewRepository(
       }
       phase = "validating the review result";
       let review: ReviewResult;
+      let remedies: Awaited<ReturnType<typeof validateFindingLocations>>;
       try {
         review = parseReview(response.text, response.tokenLimitReached, config);
-        await validateFindingLocations(
-          review,
+        remedies = await validateFindingLocations(
+          review.findings,
           rtools,
           repository,
           config,
@@ -1112,6 +1150,74 @@ export async function reviewRepository(
         retained.push(correction);
         input.push(correction);
         continue;
+      }
+      const { candidates: fixes, withheld } = remedies;
+      let verdicts: ReturnType<typeof remedyVerdicts> = new Map();
+      if (fixes.length) {
+        const messages: ModelMessage[] = [
+          {
+            role: "system",
+            content: await renderPrompt("review-replacements"),
+          },
+          { role: "user", content: JSON.stringify(fixes) },
+        ];
+        let skipReason: string | undefined;
+        if (!budget.canReserveModelTurns(reservedInputTokens(messages)))
+          skipReason = "insufficient review budget";
+        else if (
+          config.contextWindowTokens !== undefined &&
+          estimateContextTokens(messages) +
+            1024 +
+            budget.options.maxOutputTokens >
+            config.contextWindowTokens
+        )
+          skipReason = "context window limit";
+        else {
+          try {
+            const result = await requestTurn(messages, true);
+            if (
+              result.complete &&
+              !result.tokenLimitReached &&
+              !result.calls.length
+            )
+              verdicts = remedyVerdicts(fixes, result.text);
+            else skipReason = "incomplete verifier response";
+          } catch (error) {
+            config.signal?.throwIfAborted();
+            if (error instanceof ReviewBudgetExceeded)
+              skipReason = "insufficient review budget";
+            else if (error instanceof IncompleteReviewError)
+              skipReason = "incomplete verifier response";
+            else if (error instanceof ModelRequestError)
+              skipReason = "verifier request failed";
+            else throw error;
+          }
+        }
+        for (const { index } of fixes) {
+          const verdict = verdicts.get(index);
+          if (verdict !== "keep")
+            withheld.push(
+              skipReason ??
+                (verdict === "withhold"
+                  ? "withheld by verifier"
+                  : "missing or invalid verifier verdict"),
+            );
+        }
+      }
+      for (const [index, finding] of review.findings.entries())
+        if (verdicts.get(index) !== "keep") withholdRemedy(finding);
+      if (withheld.length) {
+        const counts = new Map<string, number>();
+        for (const reason of withheld)
+          counts.set(reason, (counts.get(reason) ?? 0) + 1);
+        const reasons = [...counts]
+          .map(([reason, count]) => `${reason} (${count})`)
+          .join(", ");
+        progress(
+          "result",
+          `Withheld remedies (${withheld.length}) · ${reasons}`,
+          "warn",
+        );
       }
       await capabilities.close();
       if (boundedOutput)

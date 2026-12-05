@@ -5,6 +5,8 @@ import { execArguments } from "@harness/src/tools/exec.js";
 import { readFileArguments } from "@harness/src/tools/repository.js";
 import { textPrefix } from "@harness/src/tools/text.js";
 
+export const toolSummaryMaxBytes = 600;
+
 const displayedCommands = new Set([
   "git",
   "rg",
@@ -140,9 +142,13 @@ function displayPath(value: unknown): string | undefined {
  * Search option delimiters also hide the remainder, including patterns starting with a dash.
  */
 function commandSummary(input: unknown): string | undefined {
-  const parsed = execArguments.safeParse(input);
+  if (!input || typeof input !== "object" || !("argv" in input))
+    return undefined;
+  // Invalid execution options can still accompany a safely displayable command.
+  const parsed = execArguments.shape.argv.safeParse(input.argv);
   if (!parsed.success) return undefined;
-  const { argv, cwd } = parsed.data;
+  const argv = parsed.data;
+  const cwd = "cwd" in input ? input.cwd : undefined;
   const command = path.basename(argv[0]);
   if (!/^[A-Za-z][\w.-]{0,63}$/.test(command) || !displayToken(command))
     return undefined;
@@ -293,5 +299,5 @@ export function toolProgressSummary(
           .join(" · ") || undefined;
     }
   }
-  return summary ? textPrefix(summary, 600) : undefined;
+  return summary ? textPrefix(summary, toolSummaryMaxBytes) : undefined;
 }
