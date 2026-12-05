@@ -192,6 +192,9 @@ HTTP400 rule for ordinary client-tool history without definitions; the documente
 missing-tool error for an unresolved server tool is a separate case.
 
 Exec accepts an argument vector and a repository-confined working directory.
+Omitting `cwd`, `timeoutMs`, or `maxOutputBytes`, or passing `null`, selects
+the checkout directory and the runner's trusted limits. When setup fails, the
+execution log reports the affected argument names or a short failure category.
 Installed git, rg, grep, cat, sed, awk, head, tail and find can inspect the checkout;
 existing test/build tools can verify behavior. Optional read_file/read_diff tools
 provide pinned pages. Normal command exploration needs no graph or skill call.
@@ -275,6 +278,11 @@ both ordinary review summaries and conversation replies. Optional diff-delivery
 counters measure content supplied by read_diff; they do not measure inspection through commands or semantic coverage.
 Tools-disabled models can review a complete inline comparison, but a lazy diff
 requires tools. No minimum four-turn workflow remains.
+
+A review with proposed fixes can use one remaining model turn to check advice
+and replacements against the recorded source and an existing successful path.
+When the check cannot verify a fix within the review budget, the console and
+forge still publish the diagnosis and its failure scenario.
 
 ### Model configuration
 

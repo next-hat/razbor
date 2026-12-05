@@ -68,12 +68,20 @@ export class VerificationTools {
                 maxItems: 256,
               },
               cwd: {
-                type: "string",
+                type: ["string", "null"],
                 maxLength: 16384,
                 pattern: String.raw`^[^\u0000]*$`,
               },
-              timeoutMs: { type: "integer", minimum: 1, maximum: 300000 },
-              maxOutputBytes: { type: "integer", minimum: 1, maximum: 1000000 },
+              timeoutMs: {
+                type: ["integer", "null"],
+                minimum: 1,
+                maximum: 300000,
+              },
+              maxOutputBytes: {
+                type: ["integer", "null"],
+                minimum: 1,
+                maximum: 1000000,
+              },
             },
             required: ["argv"],
             additionalProperties: false,

@@ -147,6 +147,11 @@ test("agent explores callers and pinned source exclusively through exec before r
           findings: [finding],
         };
       },
+      (body) => {
+        assert.match(JSON.stringify(body.input), /new implementation/);
+        assert.equal(body.tools, undefined);
+        return { checks: [{ index: 0, verdict: "withhold" }] };
+      },
     ]);
     const events: ReviewProgress[] = [];
     const result = await reviewRepository(f.repository, f.base, f.head, {
@@ -156,9 +161,10 @@ test("agent explores callers and pinned source exclusively through exec before r
       onProgress: (event) => events.push(event),
     });
     assert.equal(result.findings.length, 1);
-    assert.equal(model.calls, 2);
+    assert.equal(result.findings[0].suggestion, "");
+    assert.equal(model.calls, 3);
     assert.equal(events.at(-1)!.toolCalls, 3);
-    assert.equal(events.at(-1)!.inputTokens, 200);
+    assert.equal(events.at(-1)!.inputTokens, 300);
     assert.match(result.summary, /coverage limitation/);
   } finally {
     await f.close();
@@ -277,6 +283,8 @@ test("final source locations reject unchanged, out-of-range and unsafe paths eve
       maxTurns: 1,
     });
     assert.equal(result.findings[0].lineEnd, 1);
+    assert.equal(result.findings[0].failureScenario, finding.failureScenario);
+    assert.equal(result.findings[0].suggestion, "");
   } finally {
     await f.close();
   }
@@ -1388,7 +1396,7 @@ test("a 64k model window compacts accumulated tool results before the default 80
         return {
           summary:
             "Inspected source and caller after window-driven compaction; no test success claimed.",
-          findings: [finding],
+          findings: [{ ...finding, suggestion: "" }],
         };
       }),
     ]);

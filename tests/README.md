@@ -105,6 +105,11 @@ GitHub approval fixtures exercise optional check runs and commit statuses with `
 
 ## Autonomous review harness
 
+The verification fixtures exercise the model-facing and runtime schemas for
+nullable exec options and check the defaults used by a real command.
+The review fixtures check that a diagnosis survives both a rejected fix and
+a one-turn budget that leaves no room to verify the fix.
+
 Run the focused agent-loop, budget, context, relay and evaluation regressions:
 
 ```sh

@@ -51,7 +51,12 @@ test("verification tools expose bounded schemas and reject invalid arguments", a
     [
       "exec",
       execArguments,
-      { argv: ["git", "diff"], timeoutMs: 120000 },
+      {
+        argv: ["git", "diff"],
+        cwd: null,
+        timeoutMs: null,
+        maxOutputBytes: null,
+      },
       [
         { argv: [] },
         { argv: "ls" },
@@ -121,6 +126,9 @@ test("exec uses argv, captures streams/status, and forwards only explicit enviro
         'process.stdout.write(JSON.stringify({args:process.argv.slice(1),env:process.env,cwd:process.cwd()})); process.stderr.write("diagnostic"); process.exitCode=7',
         literal,
       ),
+      cwd: null,
+      timeoutMs: null,
+      maxOutputBytes: null,
     },
     { env: { RAZBOR_EXPLICIT_VALUE: "safe" } },
   );
@@ -133,6 +141,8 @@ test("exec uses argv, captures streams/status, and forwards only explicit enviro
     cwd: await realpath(root),
   });
   assert.equal(result.timedOut, false);
+  assert.equal(result.timeoutMs, 120000);
+  assert.equal(result.maxOutputBytes, 32768);
   assert.equal(result.truncated, false);
   assert.ok(result.durationMs >= 0);
   const clean = await executeCommand(root, {

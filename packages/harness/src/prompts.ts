@@ -17,6 +17,7 @@ export function renderPrompt(
     | "review-stage"
     | "review-final"
     | "review-focus"
+    | "review-replacements"
     | "review-compact"
     | "review-group"
     | "review-cross-group"

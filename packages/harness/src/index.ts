@@ -18,6 +18,12 @@ import {
   type ReviewAttemptMetrics,
 } from "@razbor/contracts";
 
+import {
+  acceptedRemedies,
+  remedyCandidate,
+  withholdRemedy,
+  type RemedyCandidate,
+} from "@harness/src/replacement-verification.js";
 import { renderPrompt } from "@harness/src/prompts.js";
 import {
   createReviewModel,
@@ -47,6 +53,7 @@ import {
   MAX_GIT_OUTPUT_BYTES,
 } from "@harness/src/git.js";
 import { textPrefix } from "@harness/src/tools/text.js";
+import { execFailureReason } from "@harness/src/tools/exec.js";
 import { toolProgressSummary } from "@harness/src/tools/progress.js";
 import {
   VerificationTools,
@@ -247,17 +254,18 @@ function reviewFailure(error: unknown, signal?: AbortSignal) {
 
 /**
  * Rejects findings outside regular recorded-head files and removes replacements that do
- * not cover the entire finding range within a localized source range, retaining prose advice.
+ * not cover the finding range. Collect bounded source for the separate remedy check.
  */
 async function validateFindingLocations(
-  review: ReviewResult,
+  findings: ReviewResult["findings"],
   rtools: RepositoryTools,
   repository: string,
   config: ReviewConfig,
   progress: Progress,
   prepared: PreparedDiff,
 ) {
-  for (const f of review.findings) {
+  const candidates: RemedyCandidate[] = [];
+  for (const [index, f] of findings.entries()) {
     const entry = await rtools.sourceEntry(f.path);
     if (!entry || !["100644", "100755"].includes(entry.mode))
       throw new Error("Finding path is not a regular recorded-head file");
@@ -269,8 +277,9 @@ async function validateFindingLocations(
       MAX_GIT_OUTPUT_BYTES,
     );
     if (source.includes("\0")) throw new Error("Finding path is binary source");
+    const sourceLines = source.split("\n");
     const lines = source
-      ? source.split("\n").length - Number(source.endsWith("\n"))
+      ? sourceLines.length - Number(source.endsWith("\n"))
       : 0;
     if (
       f.lineEnd > lines ||
@@ -285,15 +294,20 @@ async function validateFindingLocations(
         r.endLine > lines ||
         (r.startLine === 1 && r.endLine === lines)
       ) {
-        f.replacement = null;
+        withholdRemedy(f);
         progress(
           "result",
-          "Replacement outside a localized recorded-head range; keeping prose advice",
+          "Proposed edit exceeds the localized head range; retaining the diagnosis",
           "warn",
         );
       }
     }
+    if (candidates.length < 4) {
+      const candidate = remedyCandidate(f, index, sourceLines);
+      if (candidate) candidates.push(candidate);
+    }
   }
+  return candidates;
 }
 
 /**
@@ -734,6 +748,7 @@ export async function reviewRepository(
       const toolStarted = performance.now();
       let result: string;
       let failed = false;
+      let execDetail: string | undefined;
       let sourceRead:
         Parameters<typeof rtools.observeSourceRead>[0] | undefined;
       let completeExecOutput: string | undefined;
@@ -777,10 +792,11 @@ export async function reviewRepository(
         }
       } catch (error) {
         failed = true;
+        if (call.name === "exec") execDetail = execFailureReason(error);
         result = verification.has(call.name)
           ? JSON.stringify({
               ok: false,
-              error: { message: toolError(error) },
+              error: { message: execDetail ?? toolError(error) },
               durationMs: Math.round(performance.now() - toolStarted),
             })
           : toolError(error);
@@ -858,6 +874,7 @@ export async function reviewRepository(
         {
           tool: {
             ...tool,
+            ...(execDetail && { summary: execDetail }),
             status: failed ? "failed" : "completed",
             durationMs: Math.round(performance.now() - toolStarted),
             ...execution,
@@ -1084,10 +1101,11 @@ export async function reviewRepository(
       }
       phase = "validating the review result";
       let review: ReviewResult;
+      let fixes: RemedyCandidate[];
       try {
         review = parseReview(response.text, response.tokenLimitReached, config);
-        await validateFindingLocations(
-          review,
+        fixes = await validateFindingLocations(
+          review.findings,
           rtools,
           repository,
           config,
@@ -1113,6 +1131,49 @@ export async function reviewRepository(
         input.push(correction);
         continue;
       }
+      let accepted = new Set<number>();
+      if (fixes.length) {
+        const messages: ModelMessage[] = [
+          {
+            role: "system",
+            content: await renderPrompt("review-replacements"),
+          },
+          { role: "user", content: JSON.stringify(fixes) },
+        ];
+        if (
+          budget.canReserveModelTurns(reservedInputTokens(messages)) &&
+          (config.contextWindowTokens === undefined ||
+            estimateContextTokens(messages) +
+              1024 +
+              budget.options.maxOutputTokens <=
+              config.contextWindowTokens)
+        ) {
+          try {
+            const result = await requestTurn(messages, true);
+            if (
+              result.complete &&
+              !result.tokenLimitReached &&
+              !result.calls.length
+            )
+              accepted = acceptedRemedies(fixes, result.text);
+          } catch (error) {
+            config.signal?.throwIfAborted();
+            if (!(
+              error instanceof IncompleteReviewError ||
+              error instanceof ModelRequestError ||
+              error instanceof ReviewBudgetExceeded
+            ))
+              throw error;
+            progress(
+              "agent",
+              "Remedy check unavailable; retaining diagnoses",
+              "warn",
+            );
+          }
+        }
+      }
+      for (const [index, finding] of review.findings.entries())
+        if (!accepted.has(index)) withholdRemedy(finding);
       await capabilities.close();
       if (boundedOutput)
         review.summary +=

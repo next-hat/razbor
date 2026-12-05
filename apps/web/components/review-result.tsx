@@ -264,23 +264,27 @@ export function ReviewResult({
                     <ReviewMarkdown path={f.path}>
                       {f.failureScenario}
                     </ReviewMarkdown>
-                    <div className="flex min-w-0 flex-col gap-2">
-                      <h4 className="text-xs font-semibold">
-                        Proposed fix
-                        {f.replacement
-                          ? ` · lines ${f.replacement.startLine}–${f.replacement.endLine}`
-                          : ""}
-                      </h4>
-                      <ReviewMarkdown path={f.path}>
-                        {f.suggestion}
-                      </ReviewMarkdown>
-                      {f.replacement && (
-                        <ReviewCode
-                          code={f.replacement.code}
-                          language={fileLanguage(f.path)}
-                        />
-                      )}
-                    </div>
+                    {(f.suggestion.trim() || f.replacement) && (
+                      <div className="flex min-w-0 flex-col gap-2">
+                        <h4 className="text-xs font-semibold">
+                          Proposed fix
+                          {f.replacement
+                            ? ` · lines ${f.replacement.startLine}–${f.replacement.endLine}`
+                            : ""}
+                        </h4>
+                        {f.suggestion.trim() && (
+                          <ReviewMarkdown path={f.path}>
+                            {f.suggestion}
+                          </ReviewMarkdown>
+                        )}
+                        {f.replacement && (
+                          <ReviewCode
+                            code={f.replacement.code}
+                            language={fileLanguage(f.path)}
+                          />
+                        )}
+                      </div>
+                    )}
                     {editable && (
                       <FieldGroup className="max-w-sm">
                         <Field data-disabled={busy}>

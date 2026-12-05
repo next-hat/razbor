@@ -338,13 +338,14 @@ connectivity or the bot's permissions. Razbor retries with the saved identity.
 ## Read the result
 
 A review with findings includes a change summary, reviewed commit, severity counts, and
-expandable findings. Each finding describes an issue, its trigger, and a
-suggested fix. Findings that fit changed lines appear inline; others stay in the
-summary. The first review with actionable findings requests changes.
+expandable findings. Each finding describes an issue and its trigger. A verified
+remedy can include advice, a code replacement, or both. Findings that fit
+changed lines appear inline. Other findings stay in the summary. The first
+review with actionable findings requests changes.
 
-Inline findings include **Prompt your agent**, a copyable request with the
-location, explanation, and fix instructions. Safe localized replacements may
-appear as snippets. Forgejo snippets are display-only, with no apply-suggestion
+Inline findings with a remedy include **Prompt your agent**, a copyable request
+with the location, explanation, and fix instructions. Safe localized replacements
+may appear as snippets. Forgejo snippets are display-only, with no apply-suggestion
 action. Optional change diagrams depend on the provider's Mermaid support.
 
 When no new or outstanding findings remain, razbor posts a short congratulations
