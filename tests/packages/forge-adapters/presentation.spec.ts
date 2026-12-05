@@ -157,22 +157,24 @@ test("unvalidated replacement ranges degrade to advice, invalid anchors remain i
     assert.match(prepared.comments[0].body, /```typescript/);
     assert.equal(prepared.limitations.length, 0);
   }
-  const prepared = preparePublication(
-    {
-      summary: "Review",
-      findings: [
-        {
-          ...finding,
-          replacement: { startLine: 2, endLine: 3, code: "unsafe()" },
-        },
-      ],
-    },
-    diff,
-    "rev_abcdefghijklmnop",
-  );
-  assert.ok(prepared.comments[0].body.includes(finding.suggestion));
-  assert.ok(!prepared.comments[0].body.includes("unsafe()"));
-  assert.equal(prepared.limitations.length, 1);
+  const replacement = { startLine: 2, endLine: 3, code: "unsafe()" };
+  for (const suggestion of [finding.suggestion, ""]) {
+    const prepared = preparePublication(
+      {
+        summary: "Review",
+        findings: [{ ...finding, suggestion, replacement }],
+      },
+      diff,
+      "rev_abcdefghijklmnop",
+    );
+    const body = prepared.comments[0].body;
+    if (suggestion) assert.ok(body.includes(suggestion));
+    assert.equal(body.includes("Prompt your agent"), Boolean(suggestion));
+    assert.ok(!body.includes(replacement.code));
+    assert.deepEqual(prepared.findings[0].replacement, replacement);
+    assert.equal(prepared.limitations.length, 1);
+    assert.match(prepared.limitations[0], /omitted the inline replacement/);
+  }
   const unanchored = preparePublication(
     {
       summary: "Review",

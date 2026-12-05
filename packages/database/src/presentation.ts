@@ -170,7 +170,7 @@ export function preparePublication(
       );
     if (replacement && !validReplacement)
       limitations.push(
-        `${f.path}:${f.lineStart}-${f.lineEnd}: replacement range was not validated; published prose advice only`,
+        `${f.path}:${f.lineStart}-${f.lineEnd}: omitted the inline replacement because its range was not validated`,
       );
     comments.push({
       path: f.path,

@@ -144,11 +144,18 @@ test("agent explores callers and pinned source exclusively through exec before r
         );
         return {
           summary: "Source-backed fixture finding; no test execution claimed.",
-          findings: [finding],
+          findings: [
+            {
+              ...finding,
+              replacement: { startLine: 1, endLine: 3, code: "discarded edit" },
+            },
+          ],
         };
       },
       (body) => {
         assert.match(JSON.stringify(body.input), /new implementation/);
+        assert.ok(inputText(body).includes(finding.suggestion));
+        assert.doesNotMatch(inputText(body), /discarded edit/);
         assert.equal(body.tools, undefined);
         return { checks: [{ index: 0, verdict: "withhold" }] };
       },
@@ -162,6 +169,7 @@ test("agent explores callers and pinned source exclusively through exec before r
     });
     assert.equal(result.findings.length, 1);
     assert.equal(result.findings[0].suggestion, "");
+    assert.equal(result.findings[0].replacement, null);
     assert.equal(model.calls, 3);
     assert.equal(events.at(-1)!.toolCalls, 3);
     assert.equal(events.at(-1)!.inputTokens, 300);
@@ -579,17 +587,44 @@ test("valid command-discovered findings in source blobs above one megabyte remai
     const base = await f.commit();
     await f.write("large.ts", "new first line\n" + tail);
     const head = await f.commit();
+    const suggestion = "Preserve the caller's existing behavior.";
     provider(t, [
       () => ({
         summary: "Source-backed fixture",
-        findings: [{ ...finding, path: "large.ts" }],
+        findings: [
+          {
+            ...finding,
+            path: "large.ts",
+            suggestion,
+            replacement: { startLine: 1, endLine: 1, code: "x".repeat(4097) },
+          },
+        ],
       }),
+      (body) => {
+        assert.ok(inputText(body).includes(suggestion));
+        assert.match(inputText(body), /"change":null/);
+        return {
+          checks: [
+            {
+              index: 0,
+              verdict: "keep",
+              successCase:
+                "The existing caller still receives its expected result.",
+              reason: "The advice targets the changed first line.",
+              line: 1,
+              quote: "new first line",
+            },
+          ],
+        };
+      },
     ]);
     const result = await reviewRepository(f.repository, base, head, {
       ...options,
-      maxTurns: 1,
+      maxTurns: 2,
     });
     assert.equal(result.findings[0].path, "large.ts");
+    assert.equal(result.findings[0].suggestion, suggestion);
+    assert.equal(result.findings[0].replacement, null);
   } finally {
     await f.close();
   }

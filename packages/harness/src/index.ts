@@ -294,16 +294,21 @@ async function validateFindingLocations(
         r.endLine > lines ||
         (r.startLine === 1 && r.endLine === lines)
       ) {
-        withholdRemedy(f);
+        f.replacement = null;
         progress(
           "result",
-          "Proposed edit exceeds the localized head range; retaining the diagnosis",
+          "Dropped a proposed edit outside the localized head range",
           "warn",
         );
       }
     }
     if (candidates.length < 4) {
-      const candidate = remedyCandidate(f, index, sourceLines);
+      let candidate = remedyCandidate(f, index, sourceLines);
+      if (!candidate && f.replacement && f.suggestion.trim()) {
+        // Check the prose on its own when the edit cannot enter verification.
+        f.replacement = null;
+        candidate = remedyCandidate(f, index, sourceLines);
+      }
       if (candidate) candidates.push(candidate);
     }
   }

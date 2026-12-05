@@ -343,10 +343,12 @@ remedy can include advice, a code replacement, or both. Findings that fit
 changed lines appear inline. Other findings stay in the summary. The first
 review with actionable findings requests changes.
 
-Inline findings with a remedy include **Prompt your agent**, a copyable request
-with the location, explanation, and fix instructions. Safe localized replacements
-may appear as snippets. Forgejo snippets are display-only, with no apply-suggestion
-action. Optional change diagrams depend on the provider's Mermaid support.
+An inline comment includes **Prompt your agent** when it publishes fix advice
+or a replacement snippet. Every line in the replacement range must be an added
+line in the diff. If the range includes an unchanged line and the finding has
+no separate advice, the inline comment shows only the diagnosis and trigger.
+The replacement remains available in the web review. Forgejo snippets are
+display-only. Optional change diagrams depend on the provider's Mermaid support.
 
 When no new or outstanding findings remain, razbor posts a short congratulations
 comment. The neutral result does not approve or merge the pull request or replace

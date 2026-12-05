@@ -107,8 +107,9 @@ GitHub approval fixtures exercise optional check runs and commit statuses with `
 
 The verification fixtures exercise the model-facing and runtime schemas for
 nullable exec options and check the defaults used by a real command.
-The review fixtures check that a diagnosis survives both a rejected fix and
-a one-turn budget that leaves no room to verify the fix.
+The review fixtures check that advice accompanying an invalid or oversized edit
+can be verified on its own. They also check that the diagnosis survives rejected
+advice and a one-turn budget that leaves no room to verify a fix.
 
 Run the focused agent-loop, budget, context, relay and evaluation regressions:
 
